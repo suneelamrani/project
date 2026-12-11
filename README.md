@@ -76,6 +76,9 @@ export const organizationConfig = {
 # Lancer en développement
 npm run dev
 
+# Lancer Vite avec la route Telegram locale
+npm run dev
+
 # Lancer la suite de tests automatisés (Vitest)
 npm test
 
@@ -85,3 +88,22 @@ npm run lint
 # Compiler pour la production
 npm run build
 ```
+
+## 4. Notifications Telegram
+
+Le projet utilise une fonction serveur Vercel à [`api/telegram.js`](api/telegram.js).
+Le formulaire envoie les données validées à `/api/telegram` au moment de la
+validation de l'étape 1.
+
+Ajoutez les variables suivantes dans `.env.local` pour le développement :
+
+```env
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=-1000000000000
+```
+
+Dans Vercel, ajoutez les mêmes variables dans **Settings → Environment
+Variables** pour les environnements Preview et Production. Redéployez ensuite
+l'application. `npm run dev` charge `.env.local` et utilise une route de
+développement Vite pour `/api/telegram`. La fonction Vercel
+[`api/telegram.js`](api/telegram.js) reste utilisée en production.

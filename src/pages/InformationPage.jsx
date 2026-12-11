@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { ArrowRight, Hash, User, Mail, Phone, HelpCircle, ShieldAlert, Lock } from 'lucide-react';
 import { useFormContext } from '../context/FormContext';
 import FormInput from '../components/FormInput';
@@ -10,12 +11,46 @@ export default function InformationPage() {
     touched,
     updateFormField,
     markTouched,
+    validateStep1,
     nextStep,
+    showToast,
   } = useFormContext();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    nextStep();
+
+    if (isSubmittingRef.current || !validateStep1()) {
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      const response = await fetch('/api/telegram', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: formData.fullName.trim(),
+          email: formData.email.trim(),
+          phone: formData.phone.trim(),
+        }),
+      });
+
+      if (!response.ok) {
+        showToast('La notification n’a pas pu être envoyée. Vous pouvez poursuivre.');
+      }
+    } catch {
+      showToast('La notification n’a pas pu être envoyée. Vous pouvez poursuivre.');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+      nextStep();
+    }
   };
 
   return (
@@ -179,9 +214,14 @@ export default function InformationPage() {
 
             <button
               type="submit"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-lg bg-[#0b6ba8] hover:bg-[#002a40] active:bg-[#085485] text-white font-semibold text-sm shadow-xs transition-colors focus:outline-none focus:ring-4 focus:ring-blue-100 cursor-pointer"
+              disabled={isSubmitting}
+              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-lg text-white font-semibold text-sm shadow-xs transition-colors focus:outline-none focus:ring-4 focus:ring-blue-100 ${
+                isSubmitting
+                  ? 'bg-slate-400 cursor-not-allowed'
+                  : 'bg-[#0b6ba8] hover:bg-[#002a40] active:bg-[#085485] cursor-pointer'
+              }`}
             >
-              <span>Continuer vers les conditions</span>
+              <span>{isSubmitting ? 'Envoi en cours…' : 'Continuer vers les conditions'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

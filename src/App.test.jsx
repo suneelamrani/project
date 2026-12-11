@@ -1,7 +1,16 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import App from './App';
 import { organizationConfig } from './config/organization';
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
   it('Step 1: displays administratively decided folder number and price, and validates client fields', () => {
@@ -36,6 +45,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(screen.getByText(/Le nom et prénom sont obligatoires/i)).toBeInTheDocument();
     expect(screen.getByText(/L’adresse e-mail est obligatoire/i)).toBeInTheDocument();
     expect(screen.getByText(/Le numéro de téléphone est obligatoire/i)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('Step Indicator: prevents skipping forward to Step 2 or Step 3 when requirements not met', () => {
@@ -52,7 +62,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(screen.getByText(/Étape 1 sur 3/i)).toBeInTheDocument();
   });
 
-  it('Step 1 to Step 2: fills client info and navigates to Step 2', () => {
+  it('Step 1 to Step 2: fills client info and navigates to Step 2', async () => {
     render(<App />);
 
     fireEvent.change(screen.getByLabelText(/Nom et Prénom/i), { target: { value: 'Jean Dupont' } });
@@ -62,12 +72,38 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     const continueBtn = screen.getByRole('button', { name: /Continuer vers les conditions/i });
     fireEvent.click(continueBtn);
 
-    // Should now be on Step 2
-    expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
     expect(screen.getByText(/Conditions générales de règlement/i)).toBeInTheDocument();
   });
 
-  it('Step 2: displays exact French text with Administrative Document Formatting and enforces mandatory checkbox', () => {
+  it('Step 1: prevents duplicate Telegram submissions from multiple clicks', async () => {
+    let resolveFetch;
+    const fetchMock = vi.fn(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText(/Nom et Prénom/i), { target: { value: 'Jean Dupont' } });
+    fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'jean.dupont@test.fr' } });
+    fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
+
+    const continueBtn = screen.getByRole('button', { name: /Continuer vers les conditions/i });
+    fireEvent.click(continueBtn);
+    fireEvent.click(continueBtn);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Envoi en cours/i })).toBeDisabled();
+
+    resolveFetch({ ok: true });
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
+  });
+
+  it('Step 2: displays exact French text with Administrative Document Formatting and enforces mandatory checkbox', async () => {
     render(<App />);
 
     // Fill Step 1
@@ -75,6 +111,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'jean@dupont.fr' } });
     fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     // Verify exact French text for Section 1
     expect(
@@ -108,7 +147,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(proceedBtn).not.toBeDisabled();
   });
 
-  it('Step 2: keeps card payment unavailable until a secure checkout URL is configured', () => {
+  it('Step 2: keeps card payment unavailable until a secure checkout URL is configured', async () => {
     const originalCardPaymentUrl = organizationConfig.cardPaymentUrl;
     organizationConfig.cardPaymentUrl = '';
 
@@ -119,6 +158,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
       fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'jean@dupont.fr' } });
       fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
       fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+      await waitFor(() => {
+        expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+      });
 
       const cardButton = screen.getByRole('button', { name: /Payer par carte/i });
       expect(cardButton).toBeDisabled();
@@ -132,7 +174,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     }
   });
 
-  it('Step 2: links to configured HTTPS card checkout only after terms are accepted', () => {
+  it('Step 2: links to configured HTTPS card checkout only after terms are accepted', async () => {
     const originalCardPaymentUrl = organizationConfig.cardPaymentUrl;
     organizationConfig.cardPaymentUrl = 'https://checkout.stripe.com/c/pay/cs_test_placeholder';
 
@@ -143,6 +185,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
       fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'jean@dupont.fr' } });
       fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
       fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+      await waitFor(() => {
+        expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+      });
 
       expect(screen.getByRole('button', { name: /Payer par carte/i })).toBeDisabled();
       fireEvent.click(screen.getByLabelText(/J'ai lu et j'accepte les conditions générales/i));
@@ -155,7 +200,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     }
   });
 
-  it('Backward navigation: navigates backward to Step 1 and preserves entered data', () => {
+  it('Backward navigation: navigates backward to Step 1 and preserves entered data', async () => {
     render(<App />);
 
     fireEvent.change(screen.getByLabelText(/Nom et Prénom/i), { target: { value: 'Marie Curie' } });
@@ -164,7 +209,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
 
     // Go to step 2
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
-    expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     // Click back button
     const backBtn = screen.getByRole('button', { name: /Retour aux informations/i });
@@ -177,13 +224,16 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(screen.getByLabelText(/Numéro de téléphone/i)).toHaveValue('06 99 88 77 66');
   });
 
-  it('Step 3: renders invoice layout with client details, SAME NAME for beneficiary, and no organization phone/email', () => {
+  it('Step 3: renders invoice layout with client details, SAME NAME for beneficiary, and no organization phone/email', async () => {
     render(<App />);
 
     fireEvent.change(screen.getByLabelText(/Nom et Prénom/i), { target: { value: 'Albert Camus' } });
     fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'albert@camus.fr' } });
     fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 11 22 33 44' } });
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     // Accept terms on Step 2
     const checkbox = screen.getByLabelText(/J'ai lu et j'accepte les conditions générales/i);
@@ -228,7 +278,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(screen.getByRole('button', { name: /Retour aux conditions/i })).toBeInTheDocument();
   });
 
-  it('Step 3: triggers window.print when print button is clicked', () => {
+  it('Step 3: triggers window.print when print button is clicked', async () => {
     const printSpy = vi.spyOn(window, 'print');
     render(<App />);
 
@@ -236,6 +286,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'paul@verlaine.fr' } });
     fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByLabelText(/J'ai lu et j'accepte les conditions générales/i));
     fireEvent.click(screen.getByRole('button', { name: /Voir les instructions de virement/i }));
@@ -247,13 +300,16 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     printSpy.mockRestore();
   });
 
-  it('Step 3: provides direct shortcut to modify client info (Step 1)', () => {
+  it('Step 3: provides direct shortcut to modify client info (Step 1)', async () => {
     render(<App />);
 
     fireEvent.change(screen.getByLabelText(/Nom et Prénom/i), { target: { value: 'Paul Verlaine' } });
     fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'paul@verlaine.fr' } });
     fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByLabelText(/J'ai lu et j'accepte les conditions générales/i));
     fireEvent.click(screen.getByRole('button', { name: /Voir les instructions de virement/i }));
@@ -267,7 +323,7 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     expect(screen.getByLabelText(/Nom et Prénom/i)).toHaveValue('Paul Verlaine');
   });
 
-  it('Security: verifies no card number, CVV, OTP, or password inputs exist anywhere', () => {
+  it('Security: verifies no card number, CVV, OTP, or password inputs exist anywhere', async () => {
     render(<App />);
 
     // Test on Step 1
@@ -280,6 +336,9 @@ describe('Website Rebuild - 3-Step Bank Transfer Settlement Workflow', () => {
     fireEvent.change(screen.getByLabelText(/Adresse e-mail de contact/i), { target: { value: 'test@user.fr' } });
     fireEvent.change(screen.getByLabelText(/Numéro de téléphone/i), { target: { value: '06 12 34 56 78' } });
     fireEvent.click(screen.getByRole('button', { name: /Continuer vers les conditions/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Étape 2 sur 3/i)).toBeInTheDocument();
+    });
 
     expect(document.querySelector('input[name="cardNumber"]')).toBeNull();
     expect(document.querySelector('input[name="cvv"]')).toBeNull();
